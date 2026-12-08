@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#020a12">
+<meta name="description" content="B.I.C. — Built-In Companion. Voice and chat assistant with live internet data.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&display=swap" rel="stylesheet">
+<title>B.I.C. — Built-In Companion</title>
+<style>
+  :root{
+    --bg:#020a12;
+    --panel:#061521;
+    --panel-2:#0a1f2e;
+    --line:#12344a;
+    --cyan:#35e0ff;
+    --cyan-soft:rgba(53,224,255,.14);
+    --text:#d7f2f9;
+    --muted:#6d93a5;
+    --warn:#ffb86b;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;flex-direction:column;overflow:hidden;
+    -webkit-tap-highlight-color:transparent;
+  }
+  button,input{font:inherit;color:inherit}
+  :focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+  /* Header */
+  .top{
+    padding:calc(env(safe-area-inset-top,0px) + 12px) 16px 10px;
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:flex-start;gap:10px}
+  .core{
+    flex:none;width:14px;height:14px;margin-top:4px;border-radius:50%;
+    border:1.5px solid var(--cyan);
+    box-shadow:0 0 10px rgba(53,224,255,.45);
+    background:radial-gradient(circle,var(--cyan) 0 30%,transparent 32%);
+  }
+  .core.listening{animation:breathe 1.1s ease-in-out infinite}
+  .core.speaking{animation:breathe .55s ease-in-out infinite}
+  h1{
+    margin:0;font:600 15px/1.35 "Chakra Petch",system-ui,sans-serif;
+    letter-spacing:.02em;color:var(--cyan);
+  }
+  @keyframes breathe{
+    50%{transform:scale(1.25);box-shadow:0 0 22px rgba(53,224,255,.9)}
+  }
+
+  /* Tabs */
+  .tabs{
+    display:flex;align-items:center;gap:6px;
+    padding:8px 12px;border-bottom:1px solid var(--line);
+  }
+  .tab{
+    background:none;border:1px solid transparent;border-radius:999px;
+    padding:6px 14px;color:var(--muted);cursor:pointer;
+  }
+  .tab[aria-selected="true"]{color:var(--cyan);border-color:var(--line);background:var(--panel)}
+  .spacer{flex:1}
+  .live{font-size:13px;color:var(--muted);margin-right:4px}
+  .live::before{
+    content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
+    background:var(--cyan);margin-right:6px;vertical-align:1px;
+  }
+  .live[data-state="off"]::before{background:var(--warn)}
+
+  /* Quick chips */
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 12px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{
+    flex:none;background:var(--panel);border:1px solid var(--line);
+    color:var(--text);border-radius:999px;padding:7px 14px;
+    cursor:pointer;font-size:14px;
+  }
+  .chip:active{border-color:var(--cyan)}
+
+  /* Panes */
+  .main{flex:1;min-height:0;display:flex;flex-direction:column}
+  .pane{
+    display:none;flex:1;min-height:0;overflow-y:auto;
+    padding:6px 14px 12px;flex-direction:column;gap:10px;
+  }
+  .pane.on{display:flex}
+  .msg{
+    max-width:88%;padding:10px 13px;border-radius:14px;
+    background:var(--panel);border:1px solid var(--line);
+    animation:rise .25s ease-out;
+  }
+  .msg.you{align-self:flex-end;background:var(--panel-2);border-color:#1b4f68}
+  .msg p{margin:0;white-space:pre-wrap;word-break:break-word}
+  .links{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px}
+  .links a{
+    color:var(--cyan);font-size:14px;text-decoration:none;
+    border-bottom:1px solid rgba(53,224,255,.3);
+    max-width:100%;overflow-wrap:anywhere;
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .card h2{margin:0 0 2px;font:600 15px/1.35 "Chakra Petch",system-ui,sans-serif}
+  .card time{display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px}
+  .card p{margin:0;white-space:pre-wrap;word-break:break-word}
+  .empty{color:var(--muted);margin:24px 4px}
+
+  /* Dock: input row plus room for the big mic */
+  .dock{
+    position:relative;background:var(--bg);border-top:1px solid var(--line);
+    padding:10px 12px calc(env(safe-area-inset-bottom,0px) + 88px);
+  }
+  .composer{display:flex;gap:8px}
+  .composer input{
+    flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:12px 14px;font-size:16px;
+  }
+  .composer input:focus{outline:none;border-color:var(--cyan)}
+  .send{
+    background:transparent;border:1px solid var(--cyan);color:var(--cyan);
+    border-radius:12px;padding:0 18px;cursor:pointer;
+  }
+  .mic{
+    position:absolute;left:50%;transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom,0px) + 10px);
+    width:68px;height:68px;border-radius:50%;
+    border:1.5px solid var(--cyan);background:var(--panel);color:var(--cyan);
+    font-size:28px;display:grid;place-items:center;cursor:pointer;
+    box-shadow:0 0 18px rgba(53,224,255,.25);
+  }
+  .mic.listening{background:var(--cyan-soft);animation:ring 1.4s infinite}
+  @keyframes ring{
+    0%{box-shadow:0 0 0 0 rgba(53,224,255,.55)}
+    100%{box-shadow:0 0 0 22px rgba(53,224,255,0)}
+  }
+
+  /* Settings sheet */
+  dialog{
+    background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:16px;width:min(92vw,440px);padding:0;
+  }
+  dialog::backdrop{background:rgba(2,10,18,.75)}
+  .sheet{padding:18px}
+  .sheet h2{margin:0 0 4px;font:600 17px "Chakra Petch",system-ui,sans-serif;color:var(--cyan)}
+  .sheet label{display:block;margin-top:12px;font-size:14px;color:var(--muted)}
+  .sheet input[type="text"],.sheet input[type="password"]{
+    width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);
+    border-radius:10px;padding:10px 12px;color:var(--text);
+  }
+  .check{display:flex !important;align-items:center;gap:8px;color:var(--text) !important}
+  .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
+  .btn{
+    background:transparent;border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:9px 14px;cursor:pointer;
+  }
+  .btn.primary{border-color:var(--cyan);color:var(--cyan)}
+  .hint{font-size:13px;color:var(--muted);margin:6px 0 0}
+
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="core" id="core" aria-hidden="true"></span>
+    <h1 id="headerText">B.I.C. — Built-In Companion • Live Internet • Sir.</h1>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Views">
+  <button class="tab" id="tabChat" role="tab" aria-selected="true" type="button">Chat</button>
+  <button class="tab" id="tabFeed" role="tab" aria-selected="false" type="button">Live Feed</button>
+  <span class="spacer"></span>
+  <span class="live" id="live" data-state="on">Live</span>
+  <button class="tab" id="openSettings" type="button">Settings</button>
+</nav>
+
+<div class="chips" id="chips" role="toolbar" aria-label="Quick commands">
+  <button class="chip" type="button" data-say="Hello">Hello</button>
+  <button class="chip" type="button" data-say="News">News</button>
+  <button class="chip" type="button" data-say="Weather Port Moresby">Weather Port Moresby</button>
+  <button class="chip" type="button" data-say="Bitcoin">Bitcoin</button>
+  <button class="chip" type="button" data-say="Search">Search</button>
+</div>
+
+<main class="main">
+  <section class="pane on" id="paneChat" aria-live="polite"></section>
+  <section class="pane" id="paneFeed">
+    <p class="empty" id="feedEmpty">Nothing live yet, Sir. Ask for news, weather or Bitcoin.</p>
+    <div id="feed"></div>
+  </section>
+</main>
+
+<div class="dock">
+  <form class="composer" id="composer" autocomplete="off">
+    <input id="input" type="text" placeholder="Type, or tap the mic" aria-label="Message to B.I.C." enterkeyhint="send">
+    <button class="send" type="submit">Send</button>
+  </form>
+  <button class="mic" id="mic" type="button" aria-label="Speak to B.I.C." aria-pressed="false">🎤</button>
+</div>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <div class="sheet">
+    <h2 id="settingsTitle">Settings</h2>
+    <p class="hint">Saved only in this browser (localStorage). Never pushed to GitHub.</p>
+    <label>What B.I.C. calls you
+      <input id="setTitle" type="text" maxlength="20" placeholder="Sir">
+    </label>
+    <label>Tavily key (free at tavily.com)
+      <input id="setTavily" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <label>OpenAI key (optional)
+      <input id="setOpenai" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="check"><input id="setVoice" type="checkbox"> Speak replies aloud</label>
+    <label class="check"><input id="setHands" type="checkbox"> Hands-free listening</label>
+    <div class="row">
+      <button class="btn" id="clearKeys" type="button">Clear keys</button>
+      <button class="btn" id="closeSettings" type="button">Close</button>
+      <button class="btn primary" id="saveSettings" type="button">Save</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  'use strict';
+
+  /* Placeholders only. Real keys are typed into Settings and stay in this browser. */
+  const PLACEHOLDERS = {
+    tavily: 'PASTE_YOUR_TAVILY_KEY_HERE',
+    openai: 'PASTE_YOUR_OPENAI_KEY_HERE'
+  };
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const inFrame = window.self !== window.top;
+  const $ = (id) => document.getElementById(id);
+
+  const ui = {
+    header: $('headerText'), core: $('core'), live: $('live'), chips: $('chips'),
+    paneChat: $('paneChat'), paneFeed: $('paneFeed'), feed: $('feed'), feedEmpty: $('feedEmpty'),
+    tabChat: $('tabChat'), tabFeed: $('tabFeed'),
+    form: $('composer'), input: $('input'), mic: $('mic'), dlg: $('settings')
+  };
+
+  /* ---------- storage (localStorage only) ---------- */
+  const store = {
+    get: (k, d = '') => { const v = localStorage.getItem('bic_' + k); return v === null ? d : v; },
+    set: (k, v) => localStorage.setItem('bic_' + k, v),
+    del: (k) => localStorage.removeItem('bic_' + k)
+  };
+  const keyOf = (name) => {
+    const saved = store.get(name).trim();
+    if (saved) return saved;
+    const code = PLACEHOLDERS[name];
+    return code && !code.startsWith('PASTE_YOUR_') ? code : '';
+  };
+  const title = () => store.get('title', 'Sir').trim() || 'Sir';
+
+  let voiceOn = store.get('voice', 'on') === 'on';
+  let handsFree = store.get('handsfree', 'off') === 'on';
+  let listening = false;
+  let stopRequested = false;
+  let rec = null;
+
+  /* ---------- small helpers ---------- */
+  const stamp = () => new Date().toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const paintHeader = () => { ui.header.textContent = `B.I.C. — Built-In Companion • Live Internet • ${title()}.`; };
+  const paintLive = () => {
+    ui.live.dataset.state = navigator.onLine ? 'on' : 'off';
+    ui.live.textContent = navigator.onLine ? 'Live' : 'Offline';
+  };
+  const safeUrl = (u) => {
+    try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; }
+    catch { return null; }
+  };
+  const greet = () => {
+    const h = new Date().getHours();
+    const part = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    return `${part}, ${title()}. B.I.C. at your service.`;
+  };
+  const JOKES = [
+    'Why do programmers prefer dark mode? Because light attracts bugs.',
+    'Why did the scarecrow win an award? He was outstanding in his field.',
+    'There are 10 kinds of people in this world: those who understand binary, and those who do not.',
+    'Why do Java developers wear glasses? Because they cannot C sharp.',
+    'I would tell you a UDP joke, but you might not get it.',
+    'Why did the computer go to the doctor? It had a virus, and a bad byte.'
+  ];
+  const SITES = {
+    youtube: ['YouTube', 'https://www.youtube.com'],
+    google: ['Google', 'https://www.google.com'],
+    maps: ['Google Maps', 'https://www.google.com/maps'],
+    'google maps': ['Google Maps', 'https://www.google.com/maps']
+  };
+
+  /* ---------- rendering ---------- */
+  function appendLinks(parent, links) {
+    const ok = links.map(l => ({ label: l.label, href: safeUrl(l.url) })).filter(l => l.href);
+    if (!ok.length) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'links';
+    ok.forEach(l => {
+      const a = document.createElement('a');
+      a.href = l.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = l.label;
+      wrap.appendChild(a);
+    });
+    parent.appendChild(wrap);
+  }
+
+  function bubble(role, text, links = []) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + role;
+    const p = document.createElement('p');
+    p.textContent = text;
+    div.appendChild(p);
+    appendLinks(div, links);
+    ui.paneChat.appendChild(div);
+    ui.paneChat.scrollTop = ui.paneChat.scrollHeight;
+    return div;
+  }
+
+  function addFeed(source, heading, body, links = []) {
+    ui.feedEmpty.hidden = true;
+    const card = document.createElement('article');
+    card.className = 'card';
+    const h = document.createElement('h2');
+    h.textContent = heading;
+    const t = document.createElement('time');
+    t.textContent = `${source} • ${stamp()}`;
+    const p = document.createElement('p');
+    p.textContent = body;
+    card.append(h, t, p);
+    appendLinks(card, links);
+    ui.feed.prepend(card);
+    while (ui.feed.children.length > 30) ui.feed.lastChild.remove();
+  }
+
+  function reply(text, links = []) {
+    bubble('bic', text, links);
+    speak(text);
+  }
+
+  function showTab(name) {
+    const chat = name === 'chat';
+    ui.paneChat.classList.toggle('on', chat);
+    ui.paneFeed.classList.toggle('on', !chat);
+    ui.chips.hidden = !chat;
+    ui.tabChat.setAttribute('aria-selected', String(chat));
+    ui.tabFeed.setAttribute('aria-selected', String(!chat));
+  }
+
+  /* ---------- voice out (speechSynthesis) ---------- */
+  function speak(text) {
+    if (!voiceOn || !('speechSynthesis' in window)) return;
+    const clean = String(text).replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').slice(0, 280);
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'en-US';
+    u.pitch = 0.92;
+    u.rate = 1;
+    const voices = speechSynthesis.getVoices();
+    const v = voices.find(x => /^en-US/i.test(x.lang) && /male|daniel|david|google us/i.test(x.name))
+           || voices.find(x => /^en-US/i.test(x.lang));
+    if (v) u.voice = v;
+    u.onstart = () => ui.core.classList.add('speaking');
+    u.onend = u.onerror = () => ui.core.classList.remove('speaking');
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }
+  function stopSpeaking() {
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+
+  /* ---------- voice in (SpeechRecognition) ---------- */
+  function setMic(on) {
+    listening = on;
+    ui.mic.classList.toggle('listening', on);
+    ui.mic.setAttribute('aria-pressed', String(on));
+    ui.core.classList.toggle('listening', on);
+  }
+
+  function startListening() {
+    // Never call getUserMedia here. SpeechRecognition asks for the mic itself.
+    if (inFrame) {
+      bubble('bic', `Mic blocked here, ${title()}. Typing works. Open in Chrome for voice.`);
+      return;
+    }
+    if (!SR) {
+      bubble('bic', `Voice needs Chrome or Edge, ${title()}. Typing works.`);
+      return;
+    }
+    if (listening) {
+      stopRequested = true;
+      if (rec) rec.stop();
+      return;
+    }
+    stopRequested = false;
+    stopSpeaking();
+
+    rec = new SR();
+    rec.lang = 'en-US';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+
+    let finalText = '';
+    rec.onstart = () => setMic(true);
+    rec.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript + ' ';
+        else interim += r[0].transcript;
+      }
+      ui.input.value = (finalText + interim).trim();
+    };
+    rec.onerror = (e) => {
+      const messages = {
+        'not-allowed': 'Microphone permission was denied, Sir. Allow it in your browser settings.',
+        'service-not-allowed': 'Speech service is not allowed here, Sir. Open in Chrome for voice.',
+        'audio-capture': 'No microphone found, Sir.',
+        'network': 'Speech service unreachable, Sir. Check your connection.'
+      };
+      if (e.error === 'not-allowed' || e.error === 'network' || e.error === 'service-not-allowed') {
+        handsFree = false;
+      }
+      if (messages[e.error]) bubble('bic', messages[e.error]);
+    };
+    rec.onend = () => {
+      setMic(false);
+      const text = ui.input.value.trim();
+      ui.input.value = '';
+      if (text) handle(text);
+      if (handsFree && !stopRequested) {
+        setTimeout(startListening, voiceOn ? 1400 : 500);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {
+      setMic(false);
+      bubble('bic', `Microphone could not start, ${title()}. Try again.`);
+    }
+  }
+
+  /* ---------- live data (no fake data) ---------- */
+  async function getJSON(url, opts) {
+    const r = await fetch(url, opts);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  function wmo(code) {
+    if (code === 0) return 'clear sky';
+    if (code === 1) return 'mainly clear';
+    if (code === 2) return 'partly cloudy';
+    if (code === 3) return 'overcast';
+    if (code === 45 || code === 48) return 'fog';
+    if (code >= 51 && code <= 57) return 'drizzle';
+    if (code >= 61 && code <= 67) return 'rain';
+    if (code >= 71 && code <= 77) return 'snow';
+    if (code >= 80 && code <= 82) return 'rain showers';
+    if (code === 85 || code === 86) return 'snow showers';
+    if (code >= 95) return 'thunderstorm';
+    return 'mixed conditions';
+  }
+
+  function placeFrom(q) {
+    const m = q.match(/\b(?:in|at|for)\s+([a-z][a-z .'-]*)$/) || q.match(/weather\s+([a-z][a-z .'-]*)$/);
+    const cleaned = m
+      ? m[1].replace(/\b(today|tonight|now|right now|tomorrow|please|like)\b/g, '').replace(/\s+/g, ' ').trim()
+      : '';
+    return cleaned || 'Port Moresby';
+  }
+
+  async function newsCmd() {
+    const wait = bubble('bic', `Checking the Hacker News front page, ${title()}…`);
+    try {
+      const d = await getJSON('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=10');
+      const items = (d.hits || []).slice(0, 10).map(h => ({
+        title: h.title || h.story_title || 'Untitled',
+        url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+        points: h.points || 0
+      }));
+      if (!items.length) throw new Error('empty');
+      wait.remove();
+      const body = items.map((i, n) => `${n + 1}. ${i.title} (${i.points} points)`).join('\n');
+      addFeed('Hacker News • front page', 'Top stories now', body, items.slice(0, 5).map(i => ({ label: i.title, url: i.url })));
+      reply(`Top stories on Hacker News, ${title()}:`, items.slice(0, 5).map(i => ({ label: i.title, url: i.url })));
+    } catch {
+      wait.remove();
+      reply(`The news feed did not answer, ${title()}. Check your connection and try again.`);
+    }
+  }
+
+  async function weatherCmd(place) {
+    const wait = bubble('bic', `Checking the weather for ${place}…`);
+    try {
+      let loc = { lat: -9.47, lon: 147.15, name: 'Port Moresby, Papua New Guinea' };
+      if (place.toLowerCase() !== 'port moresby') {
+        const g = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1&language=en&format=json`);
+        const r = g.results && g.results[0];
+        if (!r) throw new Error('place not found');
+        loc = { lat: r.latitude, lon: r.longitude, name: [r.name, r.admin1, r.country].filter(Boolean).join(', ') };
+      }
+      const d = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto`);
+      const c = d.current;
+      const line = `${loc.name}: ${Math.round(c.temperature_2m)}°C, feels like ${Math.round(c.apparent_temperature)}°C, ${wmo(c.weather_code)}. Humidity ${c.relative_humidity_2m}%, wind ${c.wind_speed_10m} km/h, rain ${c.precipitation} mm.`;
+      wait.remove();
+      addFeed('Open-Meteo', `Weather: ${loc.name}`, `${line}\nLocal time of reading: ${c.time.replace('T', ' ')}`, [{ label: 'Open-Meteo', url: 'https://open-meteo.com' }]);
+      reply(line, [{ label: 'Open-Meteo', url: 'https://open-meteo.com' }]);
+    } catch {
+      wait.remove();
+      reply(`I could not get the weather for ${place}, ${title()}. Check the spelling or your connection.`);
+    }
+  }
+
+  async function cryptoCmd() {
+    const wait = bubble('bic', `Checking the markets, ${title()}…`);
+    const link = [{ label: 'CoinGecko', url: 'https://www.coingecko.com' }];
+    try {
+      const d = await getJSON('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true');
+      const names = { bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana' };
+      const parts = Object.keys(names).filter(id => d[id]).map(id => {
+        const x = d[id];
+        const ch = x.usd_24h_change ?? 0;
+        const price = Number(x.usd).toLocaleString('en-US', { maximumFractionDigits: 2 });
+        return `${names[id]} $${price} (${ch >= 0 ? '+' : ''}${ch.toFixed(2)}% in 24h)`;
+      });
+      if (!parts.length) throw new Error('no prices');
+      wait.remove();
+      addFeed('CoinGecko', 'Crypto prices (USD)', parts.join('\n'), link);
+      reply(parts.join('. ') + '.', link);
+    } catch {
+      wait.remove();
+      reply(`Market data did not answer, ${title()}. Try again in a minute.`, link);
+    }
+  }
+
+  async function tavilySearch(q) {
+    const r = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + keyOf('tavily') },
+      body: JSON.stringify({
+        query: q,
+        search_depth: 'advanced',
+        time_range: 'day',
+        include_answer: true,
+        max_results: 5
+      })
+    });
+    if (!r.ok) throw new Error('Tavily HTTP ' + r.status);
+    const j = await r.json();
+    return {
+      answer: j.answer || '',
+      results: (j.results || []).slice(0, 5).map(x => ({ title: x.title || x.url, url: x.url, snippet: x.content || '' }))
+    };
+  }
+
+  async function openaiAnswer(q, live) {
+    const sys = `You are B.I.C., Built-In Companion, a calm and precise assistant in the style of JARVIS. Address the user as "${title()}". Keep answers under 80 words. Today is ${new Date().toDateString()}. If live search results are given, base your facts on them and say when something is uncertain. Never invent live data.`;
+    const user = live && live.context ? `Live search results:\n${live.context}\n\nQuestion: ${q}` : q;
+    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + keyOf('openai') },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        temperature: 0.4,
+        max_tokens: 300,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: user }
+        ]
+      })
+    });
+    if (!r.ok) throw new Error('OpenAI HTTP ' + r.status);
+    const j = await r.json();
+    return j.choices[0].message.content.trim();
+  }
+
+  async function wikiLookup(q) {
+    const s = await getJSON(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=1&namespace=0&format=json&origin=*`);
+    const found = s[1] && s[1][0];
+    if (!found) return null;
+    const sum = await getJSON(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(found)}`);
+    if (!sum.extract) return null;
+    return {
+      title: found,
+      extract: sum.extract.length > 420 ? sum.extract.slice(0, 417) + '…' : sum.extract,
+      url: (sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) || `https://en.wikipedia.org/wiki/${encodeURIComponent(found)}`
+    };
+  }
+
+  async function ddgLookup(q) {
+    const d = await getJSON(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`);
+    if (!d.AbstractText) return null;
+    return { text: d.AbstractText, url: d.AbstractURL, source: d.AbstractSource || 'DuckDuckGo' };
+  }
+
+  /* Everything else: Tavily (real-time) -> OpenAI gpt-4o-mini -> Wikipedia -> DuckDuckGo */
+  async function answerLive(q) {
+    const wait = bubble('bic', `Searching live, ${title()}…`);
+    let live = null;
+
+    if (keyOf('tavily')) {
+      try {
+        const t = await tavilySearch(q);
+        const context = [t.answer, ...t.results.map(r => `${r.title}: ${r.snippet}`)].filter(Boolean).join('\n');
+        live = { answer: t.answer, results: t.results, context };
+        const body = (t.answer || 'No direct answer returned.') +
+          (t.results.length ? '\n\nSources:\n' + t.results.map(r => '- ' + r.title).join('\n') : '');
+        addFeed('Tavily • real-time search', q, body, t.results.map(r => ({ label: r.title, url: r.url })));
+      } catch {
+        live = null;
+      }
+    }
+
+    if (keyOf('openai')) {
+      try {
+        const a = await openaiAnswer(q, live);
+        wait.remove();
+        return reply(a, live ? live.results.slice(0, 3).map(r => ({ label: r.title, url: r.url })) : []);
+      } catch {
+        /* fall through */
+      }
+    }
+
+    if (live && live.answer) {
+      wait.remove();
+      return reply(live.answer, live.results.slice(0, 3).map(r => ({ label: r.title, url: r.url })));
+    }
+
+    try {
+      const w = await wikiLookup(q);
+      if (w) {
+        wait.remove();
+        return reply(w.extract, [{ label: 'Wikipedia: ' + w.title, url: w.url }]);
+      }
+    } catch { /* fall through */ }
+
+    try {
+      const d = await ddgLookup(q);
+      if (d) {
+        wait.remove();
+        return reply(d.text, [{ label: d.source, url: d.url }]);
+      }
+    } catch { /* fall through */ }
+
+    wait.remove();
+    reply(`I could not find a reliable answer to that, ${title()}. Try different words, or add your keys in Settings.`);
+  }
+
+  /* ---------- command router ---------- */
+  async function handle(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return;
+    bubble('you', text);
+
+    const q = text.toLowerCase().replace(/[?!.]+$/g, '').replace(/\s+/g, ' ').trim();
+    const name = title();
+
+    if (/^(hi|hello|hey|hiya|yo|good (morning|afternoon|evening))\b/.test(q)) return reply(greet());
+
+    if (/^(what('?s| is)?( the)? time|what time is it|time|current time|tell me the time)$/.test(q)) {
+      return reply(`It is ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ${name}.`);
+    }
+
+    if (/^(what('?s| is)?( the)? date|what day is it|what('?s| is) today|today'?s date|date)$/.test(q)) {
+      return reply(`Today is ${new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${name}.`);
+    }
+
+    if (/\bjoke\b/.test(q)) return reply(JOKES[Math.floor(Math.random() * JOKES.length)]);
+
+    if (/^(status|system check|are you (online|working|there|ready))$/.test(q)) {
+      return reply(
+        `Systems ${navigator.onLine ? 'online' : 'offline'}, ${name}. ` +
+        `Tavily key ${keyOf('tavily') ? 'saved' : 'not set'}. ` +
+        `OpenAI key ${keyOf('openai') ? 'saved' : 'not set'}. ` +
+        `Voice ${SR && !inFrame ? 'ready' : 'unavailable in this view'}.`
+      );
+    }
+
+    const open = q.match(/^(?:open|go to|launch) (youtube|google maps|maps|google)$/);
+    if (open) {
+      const [label, url] = SITES[open[1]];
+      window.open(url, '_blank', 'noopener');
+      return reply(`Opening ${label}, ${name}.`, [{ label: 'Open ' + label, url }]);
+    }
+
+    const s = text.match(/^search(?:\s+(.+))?$/i);
+    if (s) {
+      if (s[1]) return answerLive(s[1].trim());
+      reply(`What shall I search, ${name}? Type it below.`);
+      ui.input.focus();
+      return;
+    }
+
+    if (/\b(news|headlines)\b/.test(q)) return newsCmd();
+    if (/\bweather\b/.test(q)) return weatherCmd(placeFrom(q));
+    if (/\b(bitcoin|btc|ethereum|solana|crypto)\b/.test(q)) return cryptoCmd();
+
+    return answerLive(text);
+  }
+
+  /* ---------- settings ---------- */
+  function openSettings() {
+    $('setTitle').value = store.get('title', '');
+    $('setTavily').value = store.get('tavily', '');
+    $('setOpenai').value = store.get('openai', '');
+    $('setVoice').checked = voiceOn;
+    $('setHands').checked = handsFree;
+    ui.dlg.showModal();
+  }
+
+  function saveOrDelete(k, v) {
+    if (v) store.set(k, v);
+    else store.del(k);
+  }
+
+  function saveSettings() {
+    const t = $('setTitle').value.trim();
+    if (t) store.set('title', t);
+    else store.del('title');
+    saveOrDelete('tavily', $('setTavily').value.trim());
+    saveOrDelete('openai', $('setOpenai').value.trim());
+    voiceOn = $('setVoice').checked;
+    store.set('voice', voiceOn ? 'on' : 'off');
+    handsFree = $('setHands').checked;
+    store.set('handsfree', handsFree ? 'on' : 'off');
+    paintHeader();
+    ui.dlg.close();
+    bubble('bic', `Settings saved, ${title()}.`);
+    if (handsFree && !listening) startListening();
+  }
+
+  function clearKeys() {
+    store.del('tavily');
+    store.del('openai');
+    $('setTavily').value = '';
+    $('setOpenai').value = '';
+    bubble('bic', `Keys removed from this browser, ${title()}.`);
+  }
+
+  /* ---------- start up ---------- */
+  function init() {
+    paintHeader();
+    paintLive();
+    window.addEventListener('online', paintLive);
+    window.addEventListener('offline', paintLive);
+
+    bubble('bic', `${greet()} Tap the microphone or type. Try "news" or "weather".`);
+    if (inFrame) bubble('bic', `Mic blocked here, ${title()}. Typing works. Open in Chrome for voice.`);
+    else if (!SR) bubble('bic', `Voice needs Chrome or Edge, ${title()}. Typing works.`);
+
+    ui.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const t = ui.input.value;
+      ui.input.value = '';
+      handle(t);
+    });
+    ui.mic.addEventListener('click', startListening);
+    ui.chips.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-say]');
+      if (b) handle(b.dataset.say);
+    });
+    ui.tabChat.addEventListener('click', () => showTab('chat'));
+    ui.tabFeed.addEventListener('click', () => showTab('feed'));
+    $('openSettings').addEventListener('click', openSettings);
+    $('saveSettings').addEventListener('click', saveSettings);
+    $('clearKeys').addEventListener('click', clearKeys);
+    $('closeSettings').addEventListener('click', () => ui.dlg.close());
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
