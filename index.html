@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#020a12">
-<meta name="description" content="B.I.C. — Built-In Companion. Voice and chat assistant with live internet data.">
+<meta name="description" content="B.I.C. — Built-In Companion. Voice and chat assistant with AI and live internet data.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
@@ -33,7 +33,7 @@
     display:flex;flex-direction:column;overflow:hidden;
     -webkit-tap-highlight-color:transparent;
   }
-  button,input{font:inherit;color:inherit}
+  button,input,select{font:inherit;color:inherit}
   :focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 
   /* Header */
@@ -152,7 +152,7 @@
   .sheet{padding:18px}
   .sheet h2{margin:0 0 4px;font:600 17px "Chakra Petch",system-ui,sans-serif;color:var(--cyan)}
   .sheet label{display:block;margin-top:12px;font-size:14px;color:var(--muted)}
-  .sheet input[type="text"],.sheet input[type="password"]{
+  .sheet input[type="text"],.sheet input[type="password"],.sheet select{
     width:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);
     border-radius:10px;padding:10px 12px;color:var(--text);
   }
@@ -221,12 +221,19 @@
     <label>Tavily key (free at tavily.com)
       <input id="setTavily" type="password" autocomplete="off" spellcheck="false">
     </label>
-    <label>OpenAI key (optional)
+    <label>OpenAI key (turns on the AI brain)
       <input id="setOpenai" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <label>AI model
+      <select id="setModel">
+        <option value="gpt-4o-mini">gpt-4o-mini (fast, low cost)</option>
+        <option value="gpt-4o">gpt-4o (smarter, higher cost)</option>
+      </select>
     </label>
     <label class="check"><input id="setVoice" type="checkbox"> Speak replies aloud</label>
     <label class="check"><input id="setHands" type="checkbox"> Hands-free listening</label>
     <div class="row">
+      <button class="btn" id="clearChat" type="button">Clear chat memory</button>
       <button class="btn" id="clearKeys" type="button">Clear keys</button>
       <button class="btn" id="closeSettings" type="button">Close</button>
       <button class="btn primary" id="saveSettings" type="button">Save</button>
@@ -268,12 +275,28 @@
     return code && !code.startsWith('PASTE_YOUR_') ? code : '';
   };
   const title = () => store.get('title', 'Sir').trim() || 'Sir';
+  const aiOn = () => !!keyOf('openai');
 
   let voiceOn = store.get('voice', 'on') === 'on';
   let handsFree = store.get('handsfree', 'off') === 'on';
+  let aiModel = store.get('model', 'gpt-4o-mini');
   let listening = false;
   let stopRequested = false;
   let rec = null;
+
+  /* AI conversation memory: kept in this page only, cleared on reload or by the user */
+  const MAX_TURNS = 12;
+  let convo = [];
+
+  class AIError extends Error {
+    constructor(kind) { super(kind); this.kind = kind; }
+  }
+  const aiErrorText = (kind) => ({
+    key: `OpenAI rejected the key, ${title()}. Check it in Settings.`,
+    quota: `OpenAI says the usage limit is reached, ${title()}. Check your billing.`,
+    network: `The AI could not be reached from this browser, ${title()}.`,
+    http: `The AI service returned an error, ${title()}.`
+  })[kind] || `The AI service failed, ${title()}.`;
 
   /* ---------- small helpers ---------- */
   const stamp = () => new Date().toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -305,6 +328,12 @@
     maps: ['Google Maps', 'https://www.google.com/maps'],
     'google maps': ['Google Maps', 'https://www.google.com/maps']
   };
+
+  /* Words that suggest the answer depends on today's facts, so search first */
+  function needsLive(ql) {
+    return /\b(latest|today|tonight|now|currently|current|recent|recently|right now|this week|this year|price|score|news|who won|election|weather)\b/.test(ql)
+      || /\b20(2[5-9]|3\d)\b/.test(ql);
+  }
 
   /* ---------- rendering ---------- */
   function appendLinks(parent, links) {
@@ -573,25 +602,39 @@
     };
   }
 
-  async function openaiAnswer(q, live) {
-    const sys = `You are B.I.C., Built-In Companion, a calm and precise assistant in the style of JARVIS. Address the user as "${title()}". Keep answers under 80 words. Today is ${new Date().toDateString()}. If live search results are given, base your facts on them and say when something is uncertain. Never invent live data.`;
-    const user = live && live.context ? `Live search results:\n${live.context}\n\nQuestion: ${q}` : q;
-    const r = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + keyOf('openai') },
-      body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        temperature: 0.4,
-        max_tokens: 300,
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user', content: user }
-        ]
-      })
-    });
-    if (!r.ok) throw new Error('OpenAI HTTP ' + r.status);
+  /* ---------- AI brain (OpenAI, with conversation memory) ---------- */
+  async function callAI(userText, live) {
+    const sys = `You are B.I.C., Built-In Companion, a calm, precise and warm assistant in the style of JARVIS. Address the user as "${title()}". Keep answers clear and under 120 words unless the user asks for more. Today is ${new Date().toDateString()}. Remember what was said earlier in this conversation. When live search results are given, base facts on them and say when something is uncertain. Never invent live data.`;
+    const userContent = live && live.context
+      ? `Live search results:\n${live.context}\n\nQuestion: ${userText}`
+      : userText;
+
+    let r;
+    try {
+      r = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + keyOf('openai') },
+        body: JSON.stringify({
+          model: aiModel,
+          temperature: 0.5,
+          max_tokens: 500,
+          messages: [{ role: 'system', content: sys }, ...convo, { role: 'user', content: userContent }]
+        })
+      });
+    } catch {
+      throw new AIError('network');
+    }
+    if (r.status === 401) throw new AIError('key');
+    if (r.status === 429) throw new AIError('quota');
+    if (!r.ok) throw new AIError('http');
+
     const j = await r.json();
-    return j.choices[0].message.content.trim();
+    const answer = j.choices[0].message.content.trim();
+
+    // Remember the plain question and answer, not the search text
+    convo.push({ role: 'user', content: userText }, { role: 'assistant', content: answer });
+    if (convo.length > MAX_TURNS * 2) convo = convo.slice(-MAX_TURNS * 2);
+    return answer;
   }
 
   async function wikiLookup(q) {
@@ -613,12 +656,16 @@
     return { text: d.AbstractText, url: d.AbstractURL, source: d.AbstractSource || 'DuckDuckGo' };
   }
 
-  /* Everything else: Tavily (real-time) -> OpenAI gpt-4o-mini -> Wikipedia -> DuckDuckGo */
+  /* Everything else:
+     1. Tavily real-time search, only when the question needs today's facts (or no AI is set up)
+     2. OpenAI with conversation memory, if a key is saved
+     3. Wikipedia, then DuckDuckGo */
   async function answerLive(q) {
-    const wait = bubble('bic', `Searching live, ${title()}…`);
+    const wait = bubble('bic', aiOn() ? `Thinking, ${title()}…` : `Searching live, ${title()}…`);
     let live = null;
+    let aiProblem = null;
 
-    if (keyOf('tavily')) {
+    if (keyOf('tavily') && (!aiOn() || needsLive(q.toLowerCase()))) {
       try {
         const t = await tavilySearch(q);
         const context = [t.answer, ...t.results.map(r => `${r.title}: ${r.snippet}`)].filter(Boolean).join('\n');
@@ -631,39 +678,44 @@
       }
     }
 
-    if (keyOf('openai')) {
+    if (aiOn()) {
       try {
-        const a = await openaiAnswer(q, live);
+        const a = await callAI(q, live);
         wait.remove();
         return reply(a, live ? live.results.slice(0, 3).map(r => ({ label: r.title, url: r.url })) : []);
-      } catch {
-        /* fall through */
+      } catch (err) {
+        aiProblem = aiErrorText(err.kind);
       }
     }
 
-    if (live && live.answer) {
+    const finish = (text, links) => {
       wait.remove();
-      return reply(live.answer, live.results.slice(0, 3).map(r => ({ label: r.title, url: r.url })));
+      if (aiProblem) bubble('bic', aiProblem);
+      return reply(text, links);
+    };
+
+    if (live && live.answer) {
+      return finish(live.answer, live.results.slice(0, 3).map(r => ({ label: r.title, url: r.url })));
     }
 
     try {
       const w = await wikiLookup(q);
-      if (w) {
-        wait.remove();
-        return reply(w.extract, [{ label: 'Wikipedia: ' + w.title, url: w.url }]);
-      }
+      if (w) return finish(w.extract, [{ label: 'Wikipedia: ' + w.title, url: w.url }]);
     } catch { /* fall through */ }
 
     try {
       const d = await ddgLookup(q);
-      if (d) {
-        wait.remove();
-        return reply(d.text, [{ label: d.source, url: d.url }]);
-      }
+      if (d) return finish(d.text, [{ label: d.source, url: d.url }]);
     } catch { /* fall through */ }
 
-    wait.remove();
-    reply(`I could not find a reliable answer to that, ${title()}. Try different words, or add your keys in Settings.`);
+    return finish(`I could not find a reliable answer to that, ${title()}. Try different words, or add your keys in Settings.`);
+  }
+
+  /* ---------- memory controls ---------- */
+  function clearMemory() {
+    convo = [];
+    ui.paneChat.textContent = '';
+    welcome();
   }
 
   /* ---------- command router ---------- */
@@ -687,11 +739,19 @@
 
     if (/\bjoke\b/.test(q)) return reply(JOKES[Math.floor(Math.random() * JOKES.length)]);
 
+    if (/^(clear|reset|forget) (the )?(chat|memory|conversation)$/.test(q)) {
+      clearMemory();
+      return reply(`Memory cleared, ${name}. Fresh start.`);
+    }
+
     if (/^(status|system check|are you (online|working|there|ready))$/.test(q)) {
+      const ai = aiOn()
+        ? `on, using ${aiModel}, remembering the last ${Math.floor(convo.length / 2)} exchanges`
+        : 'off, no OpenAI key saved';
       return reply(
         `Systems ${navigator.onLine ? 'online' : 'offline'}, ${name}. ` +
+        `AI ${ai}. ` +
         `Tavily key ${keyOf('tavily') ? 'saved' : 'not set'}. ` +
-        `OpenAI key ${keyOf('openai') ? 'saved' : 'not set'}. ` +
         `Voice ${SR && !inFrame ? 'ready' : 'unavailable in this view'}.`
       );
     }
@@ -723,6 +783,7 @@
     $('setTitle').value = store.get('title', '');
     $('setTavily').value = store.get('tavily', '');
     $('setOpenai').value = store.get('openai', '');
+    $('setModel').value = aiModel;
     $('setVoice').checked = voiceOn;
     $('setHands').checked = handsFree;
     ui.dlg.showModal();
@@ -739,6 +800,8 @@
     else store.del('title');
     saveOrDelete('tavily', $('setTavily').value.trim());
     saveOrDelete('openai', $('setOpenai').value.trim());
+    aiModel = $('setModel').value;
+    store.set('model', aiModel);
     voiceOn = $('setVoice').checked;
     store.set('voice', voiceOn ? 'on' : 'off');
     handsFree = $('setHands').checked;
@@ -746,6 +809,7 @@
     paintHeader();
     ui.dlg.close();
     bubble('bic', `Settings saved, ${title()}.`);
+    if (aiOn() && !convo.length) bubble('bic', `AI is on, ${title()}. It will remember this conversation until you reload or clear it.`);
     if (handsFree && !listening) startListening();
   }
 
@@ -754,19 +818,26 @@
     store.del('openai');
     $('setTavily').value = '';
     $('setOpenai').value = '';
-    bubble('bic', `Keys removed from this browser, ${title()}.`);
+    bubble('bic', `Keys removed from this browser, ${title()}. AI is now off.`);
   }
 
   /* ---------- start up ---------- */
+  function welcome() {
+    bubble('bic', `${greet()} Tap the microphone or type. Try "news" or "weather".`);
+    bubble('bic', aiOn()
+      ? `AI is on. I remember this conversation until you reload or say "clear memory".`
+      : `AI is off. Add an OpenAI key in Settings to turn on the AI brain.`);
+    if (inFrame) bubble('bic', `Mic blocked here, ${title()}. Typing works. Open in Chrome for voice.`);
+    else if (!SR) bubble('bic', `Voice needs Chrome or Edge, ${title()}. Typing works.`);
+  }
+
   function init() {
     paintHeader();
     paintLive();
     window.addEventListener('online', paintLive);
     window.addEventListener('offline', paintLive);
 
-    bubble('bic', `${greet()} Tap the microphone or type. Try "news" or "weather".`);
-    if (inFrame) bubble('bic', `Mic blocked here, ${title()}. Typing works. Open in Chrome for voice.`);
-    else if (!SR) bubble('bic', `Voice needs Chrome or Edge, ${title()}. Typing works.`);
+    welcome();
 
     ui.form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -784,6 +855,7 @@
     $('openSettings').addEventListener('click', openSettings);
     $('saveSettings').addEventListener('click', saveSettings);
     $('clearKeys').addEventListener('click', clearKeys);
+    $('clearChat').addEventListener('click', () => { clearMemory(); ui.dlg.close(); });
     $('closeSettings').addEventListener('click', () => ui.dlg.close());
 
     if ('serviceWorker' in navigator) {
@@ -797,4 +869,4 @@
 })();
 </script>
 </body>
-</html>
+  </html>
